@@ -1,0 +1,6 @@
+faster-whisper
+pymupdf
+playwright
+cryptography
+requests
+numpy
