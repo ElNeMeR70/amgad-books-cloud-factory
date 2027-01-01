@@ -1,4 +1,4 @@
-name: Royal Illustrated Books Cloud Factory (24/7)
+name: Royal Illustrated Books Cloud Factory (Manual On-Demand)
 
 on:
   workflow_dispatch:
@@ -8,15 +8,13 @@ on:
         required: false
         default: "3"
       max_minutes:
-        description: "Max minutes per wave before auto-chaining next wave"
+        description: "Max minutes per wave"
         required: false
         default: "275"
       max_books:
-        description: "Optional cap per shard (0 = unlimited within wave)"
+        description: "Books per shard (0 = all in wave, 1 = 1 book per shard)"
         required: false
-        default: "0"
-  schedule:
-    - cron: "17 */5 * * *"
+        default: "1"
 
 concurrency:
   group: amgad-royal-books-v4-factory
@@ -53,12 +51,10 @@ jobs:
         shard: [0, 1, 2]
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: "pip"
-
       - name: Cache Whisper Large-V3-Turbo & Ubuntu llama-server binary
         uses: actions/cache@v4
         with:
@@ -66,16 +62,14 @@ jobs:
             tools/.whisper_cache
             tools/.local_llm/ubuntu_bin
           key: amgad-v4-models-linux-x64-v1
-
       - name: Install system ffmpeg & Python packages
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg libgomp1
-          pip install -q faster-whisper pymupdf playwright cryptography requests numpy
+          pip install -q -r requirements.txt
           if ! command -v google-chrome >/dev/null 2>&1; then
             python -m playwright install --with-deps chromium
           fi
-
       - name: Run V4 Royal Illustrated & Mushaf-Verified Books Worker (Shard ${{ matrix.shard }}/3)
         env:
           R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
@@ -85,31 +79,4 @@ jobs:
           FIREBASE_SA_JSON: ${{ secrets.FIREBASE_SA_JSON }}
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
         run: |
-          python tools/cloud_books_worker.py             --shard-index ${{ matrix.shard }}             --shard-count ${{ inputs.shard_count || '3' }}             --max-minutes ${{ inputs.max_minutes || '275' }}             --max-books ${{ inputs.max_books || '0' }}
-
-  auto_continue:
-    needs: [check_queue, build_books_shard]
-    if: ${{ always() && needs.check_queue.outputs.remaining != '0' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: pip install -q cryptography requests numpy pymupdf
-      - id: after
-        env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_BUCKET_NAME: ${{ secrets.R2_BUCKET_NAME }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-        run: python tools/cloud_books_worker.py --check-remaining
-
-      - name: Auto-dispatch next 24/7 wave if lectures remain
-        if: ${{ fromJSON(steps.after.outputs.remaining || '0') > 0 }}
-        env:
-          GH_PAT: ${{ secrets.GH_DISPATCH_PAT }}
-          REPO: ${{ github.repository }}
-        run: |
-          echo "Still ${{ steps.after.outputs.remaining }} lectures remaining (${{ steps.after.outputs.done_v4 }} V4 books live). Triggering next wave..."
-          curl -sS -X POST             -H "Authorization: token ${GH_PAT}"             -H "Accept: application/vnd.github+json"             "https://api.github.com/repos/${REPO}/actions/workflows/royal_books_factory.yml/dispatches"             -d '{"ref":"main"}'
+          python tools/cloud_books_worker.py             --shard-index ${{ matrix.shard }}             --shard-count ${{ inputs.shard_count || '3' }}             --max-minutes ${{ inputs.max_minutes || '275' }}             --max-books ${{ inputs.max_books || '1' }}
