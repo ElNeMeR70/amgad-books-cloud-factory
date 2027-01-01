@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+build/
+tools/.local_llm/
+tools/.whisper_cache/
+tools/*.log
+tools/*_status.json
